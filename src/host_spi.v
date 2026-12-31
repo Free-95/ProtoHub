@@ -31,7 +31,7 @@ module host_spi #(
     reg       is_write;
     reg       load_tx_pending;
     reg [2:0] bit_cnt;
-    reg [7:0] rx_shift;
+    reg [6:0] rx_shift;
     reg [7:0] tx_shift;
 
     wire cs_active = ~cs_n_sync[1];
@@ -39,7 +39,7 @@ module host_spi #(
     wire sclk_rise = ~sclk_sync[2] &  sclk_sync[1];
     wire sclk_fall =  sclk_sync[2] & ~sclk_sync[1];
 
-    wire [7:0] rx_byte = {rx_shift[6:0], mosi_sync[1]};
+    wire [7:0] rx_byte = {rx_shift, mosi_sync[1]};
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -50,7 +50,7 @@ module host_spi #(
             is_write        <= 1'b0;
             load_tx_pending <= 1'b0;
             bit_cnt         <= 3'd0;
-            rx_shift        <= 8'h00;
+            rx_shift        <= 7'h00;
             tx_shift        <= CHIP_ID;
             bus_addr        <= 7'h00;
             bus_wdata       <= 8'h00;
@@ -79,7 +79,7 @@ module host_spi #(
                 tx_shift        <= CHIP_ID;
             end else if (cs_active) begin
                 if (sclk_rise) begin
-                    rx_shift <= rx_byte;
+                    rx_shift <= rx_byte[6:0];
                     bit_cnt  <= bit_cnt + 3'd1;
 
                     if (bit_cnt == 3'd7) begin
