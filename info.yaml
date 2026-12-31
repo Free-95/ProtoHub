@@ -14,6 +14,8 @@ project:
   # Source files present in ./src directory
   source_files:
     - "project.v"
+    - "host_spi.v"
+    - "pin_crossbar.v"
 
 pinout:
   # Inputs
