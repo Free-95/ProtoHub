@@ -53,7 +53,7 @@ module tt_um_free95_protohub (
             mosi_sync <= {mosi_sync[0], host_mosi_raw};
 
             if (cs_fall) begin
-                tx_shift <= 8'h50;
+                tx_shift <= 8'h46;
                 bit_cnt  <= 3'd0;
             end else if (cs_active) begin
                 if (sclk_rise) begin
