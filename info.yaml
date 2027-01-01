@@ -16,6 +16,7 @@ project:
     - "project.v"
     - "host_spi.v"
     - "pin_crossbar.v"
+    - "proto_tile.v"
 
 pinout:
   # Inputs
