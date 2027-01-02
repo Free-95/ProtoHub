@@ -40,6 +40,14 @@ module host_spi #(
     wire sclk_fall =  sclk_sync[2] & ~sclk_sync[1];
 
     wire [7:0] rx_byte = {rx_shift, mosi_sync[1]};
+    wire [6:0] next_addr = bus_addr + 7'd1;
+    
+    wire next_is_rxfifo = (next_addr[3:0] == 4'h1) &&
+                          (next_addr[6:4] >= 3'b011) &&
+                          (next_addr[6:4] <= 3'b110);
+    wire curr_is_txfifo = (bus_addr[3:0] == 4'h1) &&
+                          (bus_addr[6:4] >= 3'b011) &&
+                          (bus_addr[6:4] <= 3'b110);
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -67,7 +75,7 @@ module host_spi #(
             bus_re <= 1'b0;
 
             // Auto-increment address 1 cycle after a write strobe completes
-            if (bus_we) begin
+            if (bus_we && !curr_is_txfifo) begin
                 bus_addr <= bus_addr + 7'd1;
             end
 
@@ -94,10 +102,11 @@ module host_spi #(
                                 bus_wdata <= rx_byte;
                                 bus_we    <= 1'b1;
                             end else begin
-                                // Burst read: advance to next address before falling edge loads tx_shift
-                                bus_addr        <= bus_addr + 7'd1;
+                                // Burst read: advance to next address before falling edge loads tx_shift.
+                                // Never speculatively pop a tile's RX FIFO (0x31/0x41/0x51/0x61).
+                                bus_addr        <= next_addr;
                                 load_tx_pending <= 1'b1;
-                                bus_re          <= 1'b1;
+                                bus_re          <= ~next_is_rxfifo;
                             end
                         end
                     end

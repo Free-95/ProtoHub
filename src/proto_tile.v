@@ -1,8 +1,8 @@
 `default_nettype none
 
 module proto_tile #(
-    parameter IMEM_DEPTH = 32,
-    parameter PC_W       = 5
+    parameter IMEM_DEPTH = 64,
+    parameter PC_W       = 6
 ) (
     input  wire clk,
     input  wire rst_n,
@@ -46,35 +46,37 @@ module proto_tile #(
                      OP_CTRL_OP   = 4'hB;
 
     // -------------------------------------------------------------------------
-    // Instruction Memory (32 x 16-bit) & Loader
+    // Instruction Memory (64 x 16-bit) & Loader
     // -------------------------------------------------------------------------
     reg [15:0]     imem [0:IMEM_DEPTH-1];
     reg [PC_W-1:0] imem_wr_addr;
     reg [7:0]      imem_lo_buf;
 
     // -------------------------------------------------------------------------
-    // TX and RX FIFOs (8 bytes each)
+    // TX and RX FIFOs (16 bytes each)
     // -------------------------------------------------------------------------
-    reg [7:0] tx_fifo [0:7];
-    reg [3:0] tx_wr_ptr;
-    reg [3:0] tx_rd_ptr;
+    reg [7:0] tx_fifo [0:15];
+    reg [4:0] tx_wr_ptr;
+    reg [4:0] tx_rd_ptr;
 
-    reg [7:0] rx_fifo [0:7];
-    reg [3:0] rx_wr_ptr;
-    reg [3:0] rx_rd_ptr;
+    reg [7:0] rx_fifo [0:15];
+    reg [4:0] rx_wr_ptr;
+    reg [4:0] rx_rd_ptr;
     reg [7:0] rx_rdata_latch;
 
-    wire [3:0] tx_count = tx_wr_ptr - tx_rd_ptr;
-    wire [3:0] rx_count = rx_wr_ptr - rx_rd_ptr;
+    wire [4:0] tx_count = tx_wr_ptr - tx_rd_ptr;
+    wire [4:0] rx_count = rx_wr_ptr - rx_rd_ptr;
+    wire [3:0] tx_count_sat = tx_count[4] ? 4'hF : tx_count[3:0];
+    wire [3:0] rx_count_sat = rx_count[4] ? 4'hF : rx_count[3:0];
     wire       tx_empty = (tx_wr_ptr == tx_rd_ptr);
-    wire       tx_full  = (tx_wr_ptr[3] != tx_rd_ptr[3]) && (tx_wr_ptr[2:0] == tx_rd_ptr[2:0]);
+    wire       tx_full  = (tx_wr_ptr[4] != tx_rd_ptr[4]) && (tx_wr_ptr[3:0] == tx_rd_ptr[3:0]);
     wire       rx_empty = (rx_wr_ptr == rx_rd_ptr);
-    wire       rx_full  = (rx_wr_ptr[3] != rx_rd_ptr[3]) && (rx_wr_ptr[2:0] == rx_rd_ptr[2:0]);
+    wire       rx_full  = (rx_wr_ptr[4] != rx_rd_ptr[4]) && (rx_wr_ptr[3:0] == rx_rd_ptr[3:0]);
 
     wire host_tx_push = reg_we && (reg_addr == 4'h1);
     wire host_rx_pop  = reg_re && (reg_addr == 4'h1);
 
-    assign stream_rx_data  = rx_empty ? 8'h00 : rx_fifo[rx_rd_ptr[2:0]];
+    assign stream_rx_data  = rx_empty ? 8'h00 : rx_fifo[rx_rd_ptr[3:0]];
     assign stream_rx_valid = ~rx_empty & ~host_rx_pop;
     assign stream_tx_ready = ~tx_full  & ~host_tx_push;
 
@@ -101,6 +103,7 @@ module proto_tile #(
     reg [3:0]      rl_cnt;
     reg            rl_last_bit;
     reg [1:0]      pin_in_prev;
+    reg            prev_in_bit;
     reg            prev_out_bit;
     reg            flag_rl_hit;
     reg            flag_arb_lost;
@@ -119,7 +122,7 @@ module proto_tile #(
 
     wire sel_in_bit  = op[11] ? pin_in[1] : pin_in[0];
     wire sel_in_prev = op[11] ? pin_in_prev[1] : pin_in_prev[0];
-    wire rx_lut_bit  = bit_lut[{sel_in_bit, sel_in_prev, 1'b0}];
+    wire rx_lut_bit  = bit_lut[{sel_in_bit, prev_in_bit, 1'b0}];
     wire rx_cap_bit  = op[10] ? rx_lut_bit : sel_in_bit;
 
     reg pin_cond_met;
@@ -170,10 +173,10 @@ module proto_tile #(
         if (!rst_n) begin
             imem_wr_addr   <= {PC_W{1'b0}};
             imem_lo_buf    <= 8'h00;
-            tx_wr_ptr      <= 4'd0;
-            tx_rd_ptr      <= 4'd0;
-            rx_wr_ptr      <= 4'd0;
-            rx_rd_ptr      <= 4'd0;
+            tx_wr_ptr      <= 5'd0;
+            tx_rd_ptr      <= 5'd0;
+            rx_wr_ptr      <= 5'd0;
+            rx_rd_ptr      <= 5'd0;
             rx_rdata_latch <= 8'h00;
             div_val        <= 12'd0;
             bit_lut        <= 8'b1111_0000; // Default NRZ
@@ -191,6 +194,7 @@ module proto_tile #(
             rl_cnt         <= 4'd0;
             rl_last_bit    <= 1'b0;
             pin_in_prev    <= 2'b00;
+            prev_in_bit    <= 1'b0;
             prev_out_bit   <= 1'b0;
             pin_out        <= 2'b00;
             pin_oe         <= 2'b00;
@@ -210,8 +214,8 @@ module proto_tile #(
                     end
                     4'h1: begin
                         if (!tx_full) begin
-                            tx_fifo[tx_wr_ptr[2:0]] <= reg_wdata;
-                            tx_wr_ptr               <= tx_wr_ptr + 4'd1;
+                            tx_fifo[tx_wr_ptr[3:0]] <= reg_wdata;
+                            tx_wr_ptr               <= tx_wr_ptr + 5'd1;
                         end
                     end
                     4'h2: imem_wr_addr     <= reg_wdata[PC_W-1:0];
@@ -233,8 +237,8 @@ module proto_tile #(
             // --- 2. Host RX FIFO Pop (registered before SPI falling edge) ---
             if (reg_re && (reg_addr == 4'h1)) begin
                 if (!rx_empty) begin
-                    rx_rdata_latch <= rx_fifo[rx_rd_ptr[2:0]];
-                    rx_rd_ptr      <= rx_rd_ptr + 4'd1;
+                    rx_rdata_latch <= rx_fifo[rx_rd_ptr[3:0]];
+                    rx_rd_ptr      <= rx_rd_ptr + 5'd1;
                 end else begin
                     rx_rdata_latch <= 8'h00;
                 end
@@ -242,18 +246,11 @@ module proto_tile #(
             
             // --- 2b. Tile-to-Tile Stream Crossbar Push / Pop ---
             if (!host_tx_push && stream_tx_valid && !tx_full) begin
-                tx_fifo[tx_wr_ptr[2:0]] <= stream_tx_data;
-                tx_wr_ptr <= tx_wr_ptr + 4'd1;
+                tx_fifo[tx_wr_ptr[3:0]] <= stream_tx_data;
+                tx_wr_ptr <= tx_wr_ptr + 5'd1;
             end
             if (!host_rx_pop && stream_rx_ready && !rx_empty) begin
-                rx_rd_ptr <= rx_rd_ptr + 4'd1;
-            end
-
-            if (clear_fifos) begin
-                tx_wr_ptr <= 4'd0;
-                tx_rd_ptr <= 4'd0;
-                rx_wr_ptr <= 4'd0;
-                rx_rd_ptr <= 4'd0;
+                rx_rd_ptr <= rx_rd_ptr + 5'd1;
             end
 
             // --- 3. Tile Soft Reset or Execution ---
@@ -269,6 +266,7 @@ module proto_tile #(
                 lfsr          <= 16'h0000;
                 rl_cnt        <= 4'd0;
                 rl_last_bit   <= 1'b0;
+                prev_in_bit   <= 1'b0;
                 prev_out_bit  <= 1'b0;
                 pin_out       <= 2'b00;
                 pin_oe        <= 2'b00;
@@ -374,6 +372,7 @@ module proto_tile #(
                         end
 
                         OP_SHIFT_IN: begin
+                            prev_in_bit <= sel_in_bit;
                             if (op[9]) rx_shift <= {rx_shift[6:0], rx_cap_bit};
                             else       rx_shift <= {rx_cap_bit, rx_shift[7:1]};
 
@@ -404,8 +403,8 @@ module proto_tile #(
                                 tx_shift <= lfsr[15:8];
                                 pc       <= pc + {{(PC_W-1){1'b0}}, 1'b1};
                             end else if (!tx_empty) begin
-                                tx_shift  <= tx_fifo[tx_rd_ptr[2:0]];
-                                tx_rd_ptr <= tx_rd_ptr + 4'd1;
+                                tx_shift  <= tx_fifo[tx_rd_ptr[3:0]];
+                                tx_rd_ptr <= tx_rd_ptr + 5'd1;
                                 pc        <= pc + {{(PC_W-1){1'b0}}, 1'b1};
                             end else if (!op[11]) begin
                                 // Non-blocking pop when empty
@@ -415,8 +414,8 @@ module proto_tile #(
 
                         OP_FIFO_PUSH: begin
                             if (!rx_full) begin
-                                rx_fifo[rx_wr_ptr[2:0]] <= rx_shift;
-                                rx_wr_ptr <= rx_wr_ptr + 4'd1;
+                                rx_fifo[rx_wr_ptr[3:0]] <= rx_shift;
+                                rx_wr_ptr <= rx_wr_ptr + 5'd1;
                                 if (op[10]) irq_out <= 1'b1;
                                 pc <= pc + {{(PC_W-1){1'b0}}, 1'b1};
                             end else if (!op[11]) begin
@@ -473,6 +472,12 @@ module proto_tile #(
                     endcase
                 end
             end
+            if (clear_fifos) begin
+                tx_wr_ptr <= 5'd0;
+                tx_rd_ptr <= 5'd0;
+                rx_wr_ptr <= 5'd0;
+                rx_rd_ptr <= 5'd0;
+            end
         end
     end
 
@@ -494,7 +499,7 @@ module proto_tile #(
             4'hB: reg_rdata = lfsr[7:0];
             4'hC: reg_rdata = lfsr[15:8];
             4'hD: reg_rdata = {{(8-PC_W){1'b0}}, pc};
-            4'hE: reg_rdata = {rx_count, tx_count};
+            4'hE: reg_rdata = {rx_count_sat, tx_count_sat};
             default: reg_rdata = 8'h00;
         endcase
     end
