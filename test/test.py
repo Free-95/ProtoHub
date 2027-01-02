@@ -1261,7 +1261,7 @@ async def test_protohub_isa_and_backpressure(dut):
         FIFO_PUSH block irq
     h:  JMP h
     """))
-    await reg_write(dut, TILE1 + 0x07, 0x99)  # NRZI decode: bit_lut[{cur, prev, 0}] = ~(cur ^ prev)
+    await reg_write(dut, TILE1 + 0x07, 0xC3)  # NRZI decode: bit_lut[{cur, prev, 0}] = ~(cur ^ prev)
     await reg_write(dut, 0x21, (9 << 4) | 8)  # Tile 1 in0=ui_in[3] (data), in1=ui_in[4] (strobe)
     await reg_write(dut, 0x04, 0x02)
     await reg_write(dut, 0x02, 0x02)

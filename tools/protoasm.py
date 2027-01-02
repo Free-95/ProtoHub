@@ -153,12 +153,18 @@ def assemble(source: str) -> list[int]:
             word = (0x7 << 12) | (blocking << 11) | (set_irq << 10)
 
         elif mnem == "LOAD_CNT":
-            sel = 1 if args[0].upper() in ("X", "Y") else 0
+            reg = args[0].upper()
+            if reg not in ("X", "Y"):
+                raise ValueError(f"Line {lineno}: LOAD_CNT register must be X or Y, got '{args[0]}'")
+            sel = 1 if reg == "Y" else 0
             imm = _parse_int(args[1], 0, 255, f"Line {lineno} imm8")
             word = (0x8 << 12) | (sel << 11) | imm
 
         elif mnem == "DJNZ":
-            sel = 1 if args[0].upper() in ("X", "Y") else 0
+            reg = args[0].upper()
+            if reg not in ("X", "Y"):
+                raise ValueError(f"Line {lineno}: DJNZ register must be X or Y, got '{args[0]}'")
+            sel = 1 if reg == "Y" else 0
             tgt = resolve_pc(args[1], lineno)
             word = (0x9 << 12) | (sel << 11) | tgt
 
